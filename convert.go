@@ -448,9 +448,10 @@ func appendSample(out, b []byte, s pcmSpec, outBits int) []byte {
 		return binary.LittleEndian.AppendUint32(out, math.Float32bits(f))
 	}
 	// inteiro: monta valor com sinal alinhado à esquerda em 32 bits
+	// (acima de 32 bits, só os 4 bytes mais significativos importam)
 	var v int32
 	n := len(b)
-	for i := 0; i < n; i++ {
+	for i := 0; i < n && i < 4; i++ {
 		var byt byte
 		if s.bigEndian {
 			byt = b[i]
