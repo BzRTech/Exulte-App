@@ -382,28 +382,48 @@ func wavDuration(b []byte) float64 {
 
 var errMissingAudio = errors.New("áudio ausente")
 
-// Export grava o backup .zip. Confere antes se todos os áudios existem: se
-// faltar algum, devolve errMissingAudio sem ter escrito nada em w.
-func (s *Store) Export(w io.Writer) error {
-	p := s.Project()
+// exportFiles lista (sem repetir) os áudios do projeto e confere se todos
+// existem; se faltar algum, devolve errMissingAudio.
+func (s *Store) exportFiles(p Project) ([]string, error) {
 	seen := map[string]bool{}
 	var files []string
-	for _, t := range p.Tracks {
-		files = append(files, t.File)
-	}
-	for _, e := range p.Effects {
-		files = append(files, e.File)
-	}
-	unique := files[:0]
-	for _, name := range files {
+	add := func(name string) error {
 		if seen[name] {
-			continue
+			return nil
 		}
 		seen[name] = true
 		if _, err := os.Stat(filepath.Join(s.audio, name)); err != nil {
 			return fmt.Errorf("%w: %s", errMissingAudio, name)
 		}
-		unique = append(unique, name)
+		files = append(files, name)
+		return nil
+	}
+	for _, t := range p.Tracks {
+		if err := add(t.File); err != nil {
+			return nil, err
+		}
+	}
+	for _, e := range p.Effects {
+		if err := add(e.File); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// CheckExport diz, antes do download, se o backup pode ser gerado.
+func (s *Store) CheckExport() error {
+	_, err := s.exportFiles(s.Project())
+	return err
+}
+
+// Export grava o backup .zip. Confere antes se todos os áudios existem: se
+// faltar algum, devolve errMissingAudio sem ter escrito nada em w.
+func (s *Store) Export(w io.Writer) error {
+	p := s.Project()
+	unique, err := s.exportFiles(p)
+	if err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {

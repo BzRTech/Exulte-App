@@ -751,6 +751,12 @@ document.addEventListener('keydown', e => {
 
 $('#backup').onclick = async () => {
   await flush();
+  if (dirty) return toast('As últimas alterações não foram salvas, por isso o backup não foi gerado. Tente de novo.', 9000);
+  try {
+    await api('GET', '/api/export-check');
+  } catch (e) {
+    return toast('Não foi possível gerar o backup: ' + e.message, 12000);
+  }
   const a = document.createElement('a');
   a.href = '/api/export';
   a.download = '';

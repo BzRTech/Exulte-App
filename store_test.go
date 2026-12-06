@@ -138,3 +138,23 @@ func TestAudioPathRecusaCaminhosForaDaPasta(t *testing.T) {
 		t.Error("recusou nome válido")
 	}
 }
+
+func TestExportCheck(t *testing.T) {
+	s := newTestStore(t)
+	h := newServer(s, newConverter(s.dir, t.Logf), &pendingQueue{}, s.dir, fstest.MapFS{})
+	get := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/api/export-check", nil)
+		req.Host = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get(); rec.Code != http.StatusNoContent {
+		t.Fatalf("projeto íntegro: status %d", rec.Code)
+	}
+	withMissingAudio(t, s)
+	rec := get()
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "nao-existe.mp3") {
+		t.Fatalf("áudio ausente: status %d body %s", rec.Code, rec.Body.String())
+	}
+}
