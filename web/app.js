@@ -40,16 +40,22 @@ function save(now = false) {
   saveTimer = setTimeout(flush, now ? 0 : 400);
 }
 
-async function flush() {
-  if (!dirty) return;
-  dirty = false;
-  try {
-    await api('PUT', '/api/project', JSON.stringify(state));
-    if (!dirty) setSaved('● Salvo neste computador');
-  } catch (e) {
-    setSaved('Falha ao salvar');
-    toast('Não foi possível salvar: ' + e.message);
-  }
+// um salvamento por vez: um PUT antigo e lento nunca sobrescreve um mais novo
+let saving = Promise.resolve();
+function flush() {
+  saving = saving.then(async () => {
+    if (!dirty) return;
+    dirty = false;
+    try {
+      await api('PUT', '/api/project', JSON.stringify(state));
+      if (!dirty) setSaved('● Salvo neste computador');
+    } catch (e) {
+      dirty = true; // fica pendente: vai no próximo salvamento ou ao fechar
+      setSaved('Falha ao salvar');
+      toast('Não foi possível salvar: ' + e.message);
+    }
+  });
+  return saving;
 }
 
 // garante o último salvamento ao fechar a janela
