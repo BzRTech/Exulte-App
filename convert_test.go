@@ -128,3 +128,5 @@ func TestConverteWavMuLaw(t *testing.T) {
 		t.Fatalf("amostras %d %d", a, b)
 	}
 }
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

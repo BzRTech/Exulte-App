@@ -374,21 +374,12 @@ func wavDuration(b []byte) float64 {
 
 // ------------------------------------------------------------------ backup
 
+var errMissingAudio = errors.New("áudio ausente")
+
+// Export grava o backup .zip. Confere antes se todos os áudios existem: se
+// faltar algum, devolve errMissingAudio sem ter escrito nada em w.
 func (s *Store) Export(w io.Writer) error {
 	p := s.Project()
-	zw := zip.NewWriter(w)
-	b, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	jw, err := zw.CreateHeader(&zip.FileHeader{Name: "projeto.json", Method: zip.Deflate, Modified: now})
-	if err != nil {
-		return err
-	}
-	if _, err := jw.Write(b); err != nil {
-		return err
-	}
 	seen := map[string]bool{}
 	var files []string
 	for _, t := range p.Tracks {
@@ -397,14 +388,34 @@ func (s *Store) Export(w io.Writer) error {
 	for _, e := range p.Effects {
 		files = append(files, e.File)
 	}
+	unique := files[:0]
 	for _, name := range files {
 		if seen[name] {
 			continue
 		}
 		seen[name] = true
+		if _, err := os.Stat(filepath.Join(s.audio, name)); err != nil {
+			return fmt.Errorf("%w: %s", errMissingAudio, name)
+		}
+		unique = append(unique, name)
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(w)
+	now := time.Now()
+	jw, err := zw.CreateHeader(&zip.FileHeader{Name: "projeto.json", Method: zip.Deflate, Modified: now})
+	if err != nil {
+		return err
+	}
+	if _, err := jw.Write(b); err != nil {
+		return err
+	}
+	for _, name := range unique {
 		f, err := os.Open(filepath.Join(s.audio, name))
 		if err != nil {
-			return fmt.Errorf("áudio ausente: %s", name)
+			return fmt.Errorf("%w: %s", errMissingAudio, name)
 		}
 		aw, err := zw.CreateHeader(&zip.FileHeader{Name: "audios/" + name, Method: zip.Store, Modified: now})
 		if err == nil {

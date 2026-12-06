@@ -149,6 +149,10 @@ func newServer(store *Store, conv *Converter, pending *pendingQueue, dataDir str
 		w.Header().Set("Content-Disposition", `attachment; filename="`+safeFileName(p.Name)+`.zip"`)
 		if err := store.Export(w); err != nil {
 			log.Println("exportar:", err)
+			if errors.Is(err, errMissingAudio) { // nada foi enviado ainda
+				w.Header().Del("Content-Disposition")
+				httpError(w, "não foi possível gerar o backup: "+err.Error(), http.StatusInternalServerError)
+			}
 		}
 	})
 	mux.HandleFunc("POST /api/restore", func(w http.ResponseWriter, r *http.Request) {
