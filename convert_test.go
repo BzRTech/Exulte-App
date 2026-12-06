@@ -157,3 +157,15 @@ func TestSniff(t *testing.T) {
 		}
 	}
 }
+
+func TestConverteWavComMuitosCanaisReais(t *testing.T) {
+	// Ambisonics de 8ª ordem: 81 canais
+	src := writeTemp(t, "amb.wav", []byte("RIFF"), le32(100), []byte("WAVE"), wavFmt(81), []byte("data"), le32(81*2), make([]byte, 81*2))
+	dst := filepath.Join(t.TempDir(), "out.wav")
+	if err := convertWithGo(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if ch, _, _ := readOutWav(t, dst); ch != 81 {
+		t.Fatalf("canais %d", ch)
+	}
+}

@@ -333,10 +333,11 @@ func (w *wavWriter) Close() error {
 // ------------------------------------------------------------------ decodificadores em Go
 
 // limites para arquivos malformados: um cabeçalho não passa de alguns bytes e
-// nenhum áudio real tem dezenas de milhares de canais.
+// nenhum áudio real passa de algumas centenas de canais (Ambisonics de
+// 15ª ordem tem 256).
 const (
 	maxHeaderChunk = 1 << 16
-	maxChannels    = 64
+	maxChannels    = 256
 )
 
 // readChunk lê um chunk de cabeçalho, recusando tamanhos absurdos.
