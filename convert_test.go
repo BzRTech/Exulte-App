@@ -130,3 +130,30 @@ func TestConverteWavMuLaw(t *testing.T) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func TestSniff(t *testing.T) {
+	cases := []struct {
+		name string
+		head []byte
+		ext  string
+		kind kind
+		out  string
+	}{
+		{"wav pcm", append([]byte("RIFF\x00\x00\x00\x00WAVE"), wavFmt(2)...), "wav", kindNative, "wav"},
+		{"aiff", []byte("FORM\x00\x00\x00\x00AIFF"), "", kindGo, "aiff"},
+		{"flac", []byte("fLaC\x00"), "", kindNative, "flac"},
+		{"opus", []byte("OggS\x00"), ".opus", kindMaybe, "opus"},
+		{"mp3 id3", []byte("ID3\x04"), "", kindMaybe, "mp3"},
+		{"mp3 frame", []byte{0xFF, 0xFB, 0x90}, "", kindNative, "mp3"},
+		{"mp2 frame", []byte{0xFF, 0xFD, 0x90}, "", kindSystem, "mp2"},
+		{"aac adts", []byte{0xFF, 0xF1, 0x50}, "", kindNative, "aac"},
+		{"midi", []byte("MThd\x00"), "mid", kindNotAudio, "mid"},
+		{"desconhecido", []byte("????"), "", kindUnknown, "bin"},
+	}
+	for _, c := range cases {
+		p := sniff(c.head, c.ext)
+		if p.kind != c.kind || p.ext != c.out {
+			t.Errorf("%s: kind=%d ext=%q, esperava kind=%d ext=%q", c.name, p.kind, p.ext, c.kind, c.out)
+		}
+	}
+}

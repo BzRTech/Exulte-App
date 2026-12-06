@@ -97,3 +97,44 @@ func TestRoteiroLongoTruncadoSemQuebrarCaractere(t *testing.T) {
 		t.Fatalf("roteiro inválido: %d bytes, utf8=%v", len(got), utf8.ValidString(got))
 	}
 }
+
+func TestGuardSoAceitaPedidosLocaisComCabecalho(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	h := guard(ok)
+	cases := []struct {
+		method, host, header string
+		want                 int
+	}{
+		{"GET", "127.0.0.1:5000", "", http.StatusTeapot},
+		{"GET", "localhost:5000", "", http.StatusTeapot},
+		{"GET", "evil.example:5000", "", http.StatusForbidden}, // DNS rebinding
+		{"GET", "127.0.0.1", "", http.StatusForbidden},         // sem porta
+		{"PUT", "127.0.0.1:5000", "", http.StatusForbidden},    // escrita sem X-Deixa
+		{"POST", "127.0.0.1:5000", "1", http.StatusTeapot},
+		{"POST", "evil.example:5000", "1", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(c.method, "/api/project", nil)
+		req.Host = c.host
+		if c.header != "" {
+			req.Header.Set("X-Deixa", c.header)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s %s X-Deixa=%q: %d, esperava %d", c.method, c.host, c.header, rec.Code, c.want)
+		}
+	}
+}
+
+func TestAudioPathRecusaCaminhosForaDaPasta(t *testing.T) {
+	s := newTestStore(t)
+	for _, name := range []string{"../projeto.json", "..\\x.mp3", "a/b.mp3", ".entrada-1", "", "A.MP3"} {
+		if _, ok := s.AudioPath(name); ok {
+			t.Errorf("aceitou %q", name)
+		}
+	}
+	if _, ok := s.AudioPath("abc123.mp3"); !ok {
+		t.Error("recusou nome válido")
+	}
+}
