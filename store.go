@@ -441,7 +441,8 @@ func (s *Store) Export(w io.Writer) error {
 	for _, name := range unique {
 		f, err := os.Open(filepath.Join(s.audio, name))
 		if err != nil {
-			return fmt.Errorf("%w: %s", errMissingAudio, name)
+			// o zip já começou a ser enviado: não é mais errMissingAudio
+			return fmt.Errorf("abrir %s: %w", name, err)
 		}
 		aw, err := zw.CreateHeader(&zip.FileHeader{Name: "audios/" + name, Method: zip.Store, Modified: now})
 		if err == nil {
