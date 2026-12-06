@@ -40,16 +40,22 @@ function save(now = false) {
   saveTimer = setTimeout(flush, now ? 0 : 400);
 }
 
-async function flush() {
-  if (!dirty) return;
-  dirty = false;
-  try {
-    await api('PUT', '/api/project', JSON.stringify(state));
-    if (!dirty) setSaved('● Salvo neste computador');
-  } catch (e) {
-    setSaved('Falha ao salvar');
-    toast('Não foi possível salvar: ' + e.message);
-  }
+// um salvamento por vez: um PUT antigo e lento nunca sobrescreve um mais novo
+let saving = Promise.resolve();
+function flush() {
+  saving = saving.then(async () => {
+    if (!dirty) return;
+    dirty = false;
+    try {
+      await api('PUT', '/api/project', JSON.stringify(state));
+      if (!dirty) setSaved('● Salvo neste computador');
+    } catch (e) {
+      dirty = true; // fica pendente: vai no próximo salvamento (ou ao fechar, se couber no keepalive)
+      setSaved('Falha ao salvar');
+      toast('Não foi possível salvar: ' + e.message);
+    }
+  }).catch(() => { dirty = true; }); // nunca deixa a fila travada
+  return saving;
 }
 
 // garante o último salvamento ao fechar a janela
@@ -158,25 +164,34 @@ async function trigger(id, scheduled = false) {
     if (!scheduled) return updatePads(); // segundo clique para o efeito
   }
   const ctx = audioCtx();
+  // registra já, antes de carregar: assim "Parar tudo" ou um segundo clique
+  // durante o carregamento cancelam o efeito em vez de deixá-lo tocar solto
+  let stopped = false, stopNow = () => { };
+  const handle = { stop: () => { stopped = true; stopNow(); } };
+  const done = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
+  active.set(id, handle);
+  updatePads();
   const buffer = fx.buffers.get(e.file) || await loadBuffer(e);
-  let handle;
+  if (stopped) return;
   if (buffer) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(fx.gain);
-    handle = { stop: () => { try { src.stop(); } catch { } } };
-    src.onended = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
+    stopNow = () => { try { src.stop(); } catch { } };
+    src.onended = done;
     src.start();
   } else {
     const el = new Audio(audioURL(e.file));
     el.volume = state.fxVol / 100;
     routeElement(el);
-    handle = { el, stop: () => el.pause() };
-    el.onended = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
-    try { await el.play(); } catch { toast('Este efeito não pôde ser reproduzido.'); return updatePads(); }
+    handle.el = el;
+    stopNow = () => el.pause();
+    el.onended = done;
+    try { await el.play(); } catch {
+      if (!stopped) toast('Este efeito não pôde ser reproduzido.');
+      done();
+    }
   }
-  active.set(id, handle);
-  updatePads();
 }
 
 function stopEffects() {
@@ -736,6 +751,12 @@ document.addEventListener('keydown', e => {
 
 $('#backup').onclick = async () => {
   await flush();
+  if (dirty) return toast('As últimas alterações não foram salvas, por isso o backup não foi gerado. Tente de novo.', 9000);
+  try {
+    await api('GET', '/api/export-check');
+  } catch (e) {
+    return toast('Não foi possível gerar o backup: ' + e.message, 12000);
+  }
   const a = document.createElement('a');
   a.href = '/api/export';
   a.download = '';

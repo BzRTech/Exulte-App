@@ -6,7 +6,6 @@ package main
 
 import (
 	"archive/zip"
-	"bytes"
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
@@ -23,9 +22,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const projectFormat = "deixa-desktop-1"
+
+const maxScript = 2 << 20 // bytes do roteiro
 
 //go:embed sons
 var builtinSounds embed.FS
@@ -170,8 +172,12 @@ func (s *Store) validate(p *Project) error {
 		}
 	}
 	p.MusicVol = clamp(p.MusicVol, 0, 100)
-	if len(p.Script) > 2<<20 {
-		p.Script = p.Script[:2<<20]
+	if len(p.Script) > maxScript {
+		cut := maxScript
+		for cut > 0 && !utf8.RuneStart(p.Script[cut]) {
+			cut-- // não corta um caractere acentuado ao meio
+		}
+		p.Script = p.Script[:cut]
 	}
 	if p.ScriptFs != 0 {
 		p.ScriptFs = clamp(p.ScriptFs, 12, 40)
@@ -374,13 +380,56 @@ func wavDuration(b []byte) float64 {
 
 // ------------------------------------------------------------------ backup
 
+var errMissingAudio = errors.New("áudio ausente")
+
+// exportFiles lista (sem repetir) os áudios do projeto e confere se todos
+// existem; se faltar algum, devolve errMissingAudio.
+func (s *Store) exportFiles(p Project) ([]string, error) {
+	seen := map[string]bool{}
+	var files []string
+	add := func(name string) error {
+		if seen[name] {
+			return nil
+		}
+		seen[name] = true
+		if _, err := os.Stat(filepath.Join(s.audio, name)); err != nil {
+			return fmt.Errorf("%w: %s", errMissingAudio, name)
+		}
+		files = append(files, name)
+		return nil
+	}
+	for _, t := range p.Tracks {
+		if err := add(t.File); err != nil {
+			return nil, err
+		}
+	}
+	for _, e := range p.Effects {
+		if err := add(e.File); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// CheckExport diz, antes do download, se o backup pode ser gerado.
+func (s *Store) CheckExport() error {
+	_, err := s.exportFiles(s.Project())
+	return err
+}
+
+// Export grava o backup .zip. Confere antes se todos os áudios existem: se
+// faltar algum, devolve errMissingAudio sem ter escrito nada em w.
 func (s *Store) Export(w io.Writer) error {
 	p := s.Project()
-	zw := zip.NewWriter(w)
+	unique, err := s.exportFiles(p)
+	if err != nil {
+		return err
+	}
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
 	}
+	zw := zip.NewWriter(w)
 	now := time.Now()
 	jw, err := zw.CreateHeader(&zip.FileHeader{Name: "projeto.json", Method: zip.Deflate, Modified: now})
 	if err != nil {
@@ -389,22 +438,11 @@ func (s *Store) Export(w io.Writer) error {
 	if _, err := jw.Write(b); err != nil {
 		return err
 	}
-	seen := map[string]bool{}
-	var files []string
-	for _, t := range p.Tracks {
-		files = append(files, t.File)
-	}
-	for _, e := range p.Effects {
-		files = append(files, e.File)
-	}
-	for _, name := range files {
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
+	for _, name := range unique {
 		f, err := os.Open(filepath.Join(s.audio, name))
 		if err != nil {
-			return fmt.Errorf("áudio ausente: %s", name)
+			// o zip já começou a ser enviado: não é mais errMissingAudio
+			return fmt.Errorf("abrir %s: %w", name, err)
 		}
 		aw, err := zw.CreateHeader(&zip.FileHeader{Name: "audios/" + name, Method: zip.Store, Modified: now})
 		if err == nil {
@@ -668,5 +706,3 @@ func copyFile(src, dst string) error {
 	}
 	return err
 }
-
-var _ = bytes.MinRead
