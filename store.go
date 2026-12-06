@@ -23,9 +23,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const projectFormat = "deixa-desktop-1"
+
+const maxScript = 2 << 20 // bytes do roteiro
 
 //go:embed sons
 var builtinSounds embed.FS
@@ -170,8 +173,12 @@ func (s *Store) validate(p *Project) error {
 		}
 	}
 	p.MusicVol = clamp(p.MusicVol, 0, 100)
-	if len(p.Script) > 2<<20 {
-		p.Script = p.Script[:2<<20]
+	if len(p.Script) > maxScript {
+		cut := maxScript
+		for cut > 0 && !utf8.RuneStart(p.Script[cut]) {
+			cut-- // não corta um caractere acentuado ao meio
+		}
+		p.Script = p.Script[:cut]
 	}
 	if p.ScriptFs != 0 {
 		p.ScriptFs = clamp(p.ScriptFs, 12, 40)

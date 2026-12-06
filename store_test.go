@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode/utf8"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -80,5 +82,18 @@ func TestExportERestoreIdaEVolta(t *testing.T) {
 		if fp, ok := other.AudioPath(e.File); !ok || !fileExists(fp) {
 			t.Fatalf("áudio %q não restaurado", e.File)
 		}
+	}
+}
+
+func TestRoteiroLongoTruncadoSemQuebrarCaractere(t *testing.T) {
+	s := newTestStore(t)
+	p := s.Project()
+	p.Script = strings.Repeat("a", 2<<20-1) + "é fim"
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Project().Script
+	if !utf8.ValidString(got) || len(got) > 2<<20 {
+		t.Fatalf("roteiro inválido: %d bytes, utf8=%v", len(got), utf8.ValidString(got))
 	}
 }
