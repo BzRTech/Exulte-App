@@ -332,6 +332,25 @@ func (w *wavWriter) Close() error {
 
 // ------------------------------------------------------------------ decodificadores em Go
 
+// limites para arquivos malformados: um cabeçalho não passa de alguns bytes e
+// nenhum áudio real tem dezenas de milhares de canais.
+const (
+	maxHeaderChunk = 1 << 16
+	maxChannels    = 64
+)
+
+// readChunk lê um chunk de cabeçalho, recusando tamanhos absurdos.
+func readChunk(f io.Reader, size int64, what string) ([]byte, error) {
+	if size < 0 || size > maxHeaderChunk {
+		return nil, fmt.Errorf("%s inválido", what)
+	}
+	b := make([]byte, size)
+	if _, err := io.ReadFull(f, b); err != nil {
+		return nil, fmt.Errorf("%s inválido", what)
+	}
+	return b, nil
+}
+
 type pcmSpec struct {
 	ch, rate, bits int
 	bigEndian      bool
@@ -372,6 +391,9 @@ func convertWithGo(src, dst string) error {
 // writePCM normaliza para WAV little-endian: 8 bits -> 8, 16 -> 16, 24 -> 24,
 // 32 int -> 32, float -> float 32, μ/A-law -> 16.
 func writePCM(dst string, s pcmSpec, r io.Reader) error {
+	if s.ch < 1 || s.ch > maxChannels {
+		return fmt.Errorf("número de canais inválido (%d)", s.ch)
+	}
 	outBits, outFloat := s.bits, false
 	inBytes := (s.bits + 7) / 8
 	switch {
@@ -521,8 +543,8 @@ func parseAIFF(f *os.File) (pcmSpec, io.Reader, error) {
 		size := int64(binary.BigEndian.Uint32(ch[4:8]))
 		switch id {
 		case "COMM":
-			b := make([]byte, size)
-			if _, err := io.ReadFull(f, b); err != nil || size < 18 {
+			b, err := readChunk(f, size, "AIFF")
+			if err != nil || size < 18 {
 				return pcmSpec{}, nil, errors.New("AIFF inválido")
 			}
 			s.ch = int(binary.BigEndian.Uint16(b[0:2]))
@@ -650,14 +672,19 @@ func parseWAV(f *os.File) (pcmSpec, io.Reader, error) {
 		size := int64(binary.LittleEndian.Uint32(ch[4:8]))
 		switch id {
 		case "ds64":
-			b := make([]byte, size)
-			io.ReadFull(f, b)
+			b, err := readChunk(f, size, "WAV")
+			if err != nil {
+				return pcmSpec{}, nil, err
+			}
+			if size&1 == 1 {
+				f.Seek(1, io.SeekCurrent)
+			}
 			if len(b) >= 16 {
 				ds64Data = int64(binary.LittleEndian.Uint64(b[8:16]))
 			}
 		case "fmt ":
-			b := make([]byte, size)
-			if _, err := io.ReadFull(f, b); err != nil || size < 16 {
+			b, err := readChunk(f, size, "WAV")
+			if err != nil || size < 16 {
 				return pcmSpec{}, nil, errors.New("WAV inválido")
 			}
 			if size&1 == 1 {

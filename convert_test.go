@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -52,5 +53,78 @@ func TestWritePCMInteiroMaiorQue32Bits(t *testing.T) {
 	_, bits, data := readOutWav(t, dst)
 	if bits != 32 || len(data) != 4 || binary.LittleEndian.Uint32(data) != 0x7FFF0000 {
 		t.Fatalf("bits=%d data=% x", bits, data)
+	}
+}
+
+// allocated mede quantos bytes f aloca na heap.
+func allocated(f func()) uint64 {
+	var a, b runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&a)
+	f()
+	runtime.ReadMemStats(&b)
+	return b.TotalAlloc - a.TotalAlloc
+}
+
+func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+func be32(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+
+func writeTemp(t *testing.T, name string, parts ...[]byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, bytes.Join(parts, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// fmt de PCM 16 bits com o número de canais pedido
+func wavFmt(ch uint16) []byte {
+	b := []byte("fmt ")
+	b = append(b, le32(16)...)
+	b = binary.LittleEndian.AppendUint16(b, 1)
+	b = binary.LittleEndian.AppendUint16(b, ch)
+	b = append(b, le32(8000)...)
+	b = append(b, le32(8000*2*uint32(ch))...)
+	b = binary.LittleEndian.AppendUint16(b, 2*ch)
+	return binary.LittleEndian.AppendUint16(b, 16)
+}
+
+func TestArquivosMalformadosNaoAlocamGigabytes(t *testing.T) {
+	huge := uint32(0xFFFFFFF0)
+	cases := map[string]string{
+		"wav fmt enorme":   writeTemp(t, "a.wav", []byte("RIFF"), le32(100), []byte("WAVEfmt "), le32(huge), make([]byte, 16)),
+		"wav ds64 enorme":  writeTemp(t, "b.wav", []byte("RF64"), le32(100), []byte("WAVEds64"), le32(huge), make([]byte, 28)),
+		"aiff COMM enorme": writeTemp(t, "c.aiff", []byte("FORM"), be32(100), []byte("AIFFCOMM"), be32(huge), make([]byte, 18)),
+		"wav 65535 canais": writeTemp(t, "d.wav", []byte("RIFF"), le32(100), []byte("WAVE"), wavFmt(65535), []byte("data"), le32(4), make([]byte, 4)),
+	}
+	for name, src := range cases {
+		var err error
+		n := allocated(func() { err = convertWithGo(src, filepath.Join(t.TempDir(), "out.wav")) })
+		if n > 64<<20 {
+			t.Errorf("%s: alocou %d MB", name, n>>20)
+		}
+		if err == nil {
+			t.Errorf("%s: esperava erro", name)
+		}
+	}
+}
+
+func TestConverteWavMuLaw(t *testing.T) {
+	f := wavFmt(1)
+	binary.LittleEndian.PutUint16(f[8:], 7)  // μ-law
+	binary.LittleEndian.PutUint16(f[20:], 1) // block align
+	binary.LittleEndian.PutUint16(f[22:], 8) // bits
+	src := writeTemp(t, "ulaw.wav", []byte("RIFF"), le32(100), []byte("WAVE"), f, []byte("data"), le32(2), []byte{0xFF, 0x00})
+	dst := filepath.Join(t.TempDir(), "out.wav")
+	if err := convertWithGo(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	ch, bits, data := readOutWav(t, dst)
+	if ch != 1 || bits != 16 || len(data) != 4 {
+		t.Fatalf("ch=%d bits=%d data=% x", ch, bits, data)
+	}
+	if a, b := int16(binary.LittleEndian.Uint16(data)), int16(binary.LittleEndian.Uint16(data[2:])); a != 0 || b != -32124 {
+		t.Fatalf("amostras %d %d", a, b)
 	}
 }
