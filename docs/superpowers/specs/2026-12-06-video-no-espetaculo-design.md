@@ -38,12 +38,12 @@ vídeo como pad de efeito.
 - Na interface, `probeDuration` passa a usar um `<video>` e devolve também
   `hasVideo = videoWidth > 0`. Com imagem, a faixa recebe `video: true`; MP4 só
   de áudio continua música.
-- Arquivo com extensão de vídeo (mov, avi, wmv, mkv…) que foi convertido para
-  WAV gera o aviso: *"«nome» entrou só como áudio. Para ver a imagem, exporte em
-  MP4 (H.264)."*
-- Se o `<video>` não decodificar a imagem (ex.: HEVC), cai no caminho atual de
-  conversão (só áudio) com o aviso *"a imagem deste vídeo não é suportada;
-  exporte em MP4 (H.264)"*.
+- Arquivo com extensão de vídeo (mp4, m4v, mov, avi, wmv, mkv, mpg, flv, 3gp)
+  que terminou **sem imagem** — convertido para WAV, ou MP4 cuja imagem o player
+  não decodifica (ex.: HEVC) — gera o aviso: *"«nome» entrou só como áudio.
+  Para ver a imagem, exporte em MP4 (H.264)."*
+- O servidor passa a entregar `.mp4` como `video/mp4` e `.webm` como
+  `video/webm`, e guarda `.m4v` como `.mp4`.
 - Vídeo importado como efeito continua só áudio.
 - Na lista, faixa de vídeo mostra o ícone ▶︎▭ junto ao número.
 
@@ -71,10 +71,13 @@ vídeo como pad de efeito.
   3. cria uma 2ª janela WebView2 **sem bordas, cobrindo o monitor, sempre no
      topo**, carregando `/projetor.html`;
   4. com um monitor só: janela comum 960×540.
-- Fechar a mesa fecha o projetor. Fechar o projetor por fora (Alt+F4, monitor
-  desconectado) apenas atualiza o indicador na mesa: o projetor envia `tchau`
-  no `pagehide` e, como garantia, a mesa confere `GET /api/projector` a cada 5 s
-  (o Go é a fonte da verdade sobre a janela existir).
+- Fechar a mesa fecha o projetor. Fechar o projetor por fora (Alt+F4) **esconde**
+  a janela em vez de destruí-la — no `go-webview2` todas as janelas dividem um
+  só laço de mensagens e o `WM_DESTROY` de qualquer uma encerra o app. O Go
+  então avisa a mesa (`projectorChanged(false)` via `Eval`) e, como garantia, a
+  mesa confere `GET /api/projector` a cada 5 s (o Go é a fonte da verdade).
+- A janela do projetor não rouba o foco (`WS_EX_NOACTIVATE`; o foco volta para
+  a mesa ao abrir): os atalhos Espaço/Esc continuam funcionando na mesa.
 - A mesa guarda em `localStorage` se o projetor estava aberto e o reabre ao
   iniciar.
 - `projetor.html`: fundo preto, `<video muted>` com `object-fit: contain`,
@@ -117,7 +120,7 @@ quadro (não pisca preto).
 
 | Situação | Comportamento |
 |---|---|
-| Imagem não decodifica | entra só como áudio + aviso de formato |
+| Imagem não decodifica | entra só como áudio + aviso "exporte em MP4 (H.264)" |
 | Projetor não abre | toast "Não foi possível abrir o projetor"; mesa segue |
 | Monitor desconectado | indicador atualizado; som não é afetado |
 | Arquivo de vídeo sumiu | mesmo tratamento do áudio ("Áudio indisponível…") |
