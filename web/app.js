@@ -158,25 +158,34 @@ async function trigger(id, scheduled = false) {
     if (!scheduled) return updatePads(); // segundo clique para o efeito
   }
   const ctx = audioCtx();
+  // registra já, antes de carregar: assim "Parar tudo" ou um segundo clique
+  // durante o carregamento cancelam o efeito em vez de deixá-lo tocar solto
+  let stopped = false, stopNow = () => { };
+  const handle = { stop: () => { stopped = true; stopNow(); } };
+  const done = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
+  active.set(id, handle);
+  updatePads();
   const buffer = fx.buffers.get(e.file) || await loadBuffer(e);
-  let handle;
+  if (stopped) return;
   if (buffer) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(fx.gain);
-    handle = { stop: () => { try { src.stop(); } catch { } } };
-    src.onended = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
+    stopNow = () => { try { src.stop(); } catch { } };
+    src.onended = done;
     src.start();
   } else {
     const el = new Audio(audioURL(e.file));
     el.volume = state.fxVol / 100;
     routeElement(el);
-    handle = { el, stop: () => el.pause() };
-    el.onended = () => { if (active.get(id) === handle) { active.delete(id); updatePads(); } };
-    try { await el.play(); } catch { toast('Este efeito não pôde ser reproduzido.'); return updatePads(); }
+    handle.el = el;
+    stopNow = () => el.pause();
+    el.onended = done;
+    try { await el.play(); } catch {
+      if (!stopped) toast('Este efeito não pôde ser reproduzido.');
+      done();
+    }
   }
-  active.set(id, handle);
-  updatePads();
 }
 
 function stopEffects() {
