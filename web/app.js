@@ -50,11 +50,11 @@ function flush() {
       await api('PUT', '/api/project', JSON.stringify(state));
       if (!dirty) setSaved('● Salvo neste computador');
     } catch (e) {
-      dirty = true; // fica pendente: vai no próximo salvamento ou ao fechar
+      dirty = true; // fica pendente: vai no próximo salvamento (ou ao fechar, se couber no keepalive)
       setSaved('Falha ao salvar');
       toast('Não foi possível salvar: ' + e.message);
     }
-  });
+  }).catch(() => { dirty = true; }); // nunca deixa a fila travada
   return saving;
 }
 
