@@ -6,7 +6,6 @@ package main
 
 import (
 	"archive/zip"
-	"bytes"
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
@@ -686,5 +685,3 @@ func copyFile(src, dst string) error {
 	}
 	return err
 }
-
-var _ = bytes.MinRead

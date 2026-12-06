@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
@@ -121,7 +120,6 @@ func message(text string, isError bool) {
 		flags = 0x10 // MB_ICONERROR
 	}
 	windows.MessageBox(0, t, c, flags|0x10000 /* MB_SETFOREGROUND */)
-	_ = unsafe.Pointer(nil)
 }
 
 func fatal(text string) {
